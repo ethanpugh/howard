@@ -205,10 +205,30 @@ export function normalizeCadenceSettings(
     defaults,
     profilesList
   );
+  const mergedPaused = Boolean(src.paused ?? base.paused ?? false);
+  const mergedPausedAt =
+    src.pausedAt === null
+      ? null
+      : typeof src.pausedAt === 'string'
+        ? src.pausedAt
+        : base.pausedAt === null
+          ? null
+          : typeof base.pausedAt === 'string'
+            ? base.pausedAt
+            : null;
+  const mergedPauseNote =
+    typeof src.pauseNote === 'string'
+      ? src.pauseNote.trim().slice(0, 200)
+      : typeof base.pauseNote === 'string'
+        ? base.pauseNote.trim().slice(0, 200)
+        : '';
   return {
     ...defaults,
     ...(base as Partial<CadenceSettings>),
     ...(src as Partial<CadenceSettings>),
+    paused: mergedPaused,
+    pausedAt: mergedPaused ? mergedPausedAt : null,
+    pauseNote: mergedPauseNote,
     caregivers,
     caregiverItems
   };

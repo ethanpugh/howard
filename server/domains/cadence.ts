@@ -1,5 +1,5 @@
 import { Hono } from 'hono';
-import { isValidDateKey } from '../../shared/dateUtils.ts';
+import { getLocalDateKey, isValidDateKey } from '../../shared/dateUtils.ts';
 import { createDefaultCadenceSettings } from '../../shared/defaults.ts';
 import {
   CadenceDayLogPutRequestSchema,
@@ -44,6 +44,12 @@ export function createCadenceRoutes({
       ) {
         return c.json({ error: 'bottleOpenedDate must be YYYY-MM-DD' }, 400);
       }
+      if (
+        typeof incoming.pausedAt === 'string' &&
+        !isValidDateKey(incoming.pausedAt)
+      ) {
+        return c.json({ error: 'pausedAt must be YYYY-MM-DD' }, 400);
+      }
 
       const nowIso = new Date().toISOString();
       const { profilesList } = cache.getProfilesContext();
@@ -55,6 +61,15 @@ export function createCadenceRoutes({
         const patch: Record<string, unknown> = { ...incoming };
         if (incoming.bottleShelfLifeDays !== undefined) {
           patch.bottleShelfLifeDays = Math.round(Number(incoming.bottleShelfLifeDays));
+        }
+        if (incoming.paused === true && incoming.pausedAt === undefined) {
+          patch.pausedAt =
+            Boolean(base.paused) && typeof base.pausedAt === 'string' && isValidDateKey(base.pausedAt)
+              ? base.pausedAt
+              : getLocalDateKey(new Date());
+        } else if (incoming.paused === false) {
+          if (incoming.pausedAt === undefined) patch.pausedAt = null;
+          if (incoming.pauseNote === undefined) patch.pauseNote = '';
         }
         if (Array.isArray(incoming.caregivers) && !Array.isArray(incoming.caregiverItems)) {
           patch.caregiverItems = buildCaregiverItems(incoming.caregivers, profilesList);

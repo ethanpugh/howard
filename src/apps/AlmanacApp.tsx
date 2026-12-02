@@ -238,6 +238,7 @@ function AlmanacApp({
   }, [bloomSummary.molts]);
 
   const bottleExpiryDateStr = useMemo(() => {
+    if (cadenceSnapshot?.settings?.paused) return null;
     const opened = cadenceSnapshot?.settings?.bottleOpenedDate;
     const shelf = Number(cadenceSnapshot?.settings?.bottleShelfLifeDays) || 180;
     if (!opened || !VALID_DATE_KEY_RE.test(opened)) return null;

@@ -111,9 +111,12 @@ export function computeModuleStatuses({
   const amTarget = cadenceSnapshot?.settings?.morningTargetTime || '08:00';
   const pmTarget = cadenceSnapshot?.settings?.eveningTargetTime || '20:00';
   const bottle = computeBottleStatus(cadenceSnapshot?.settings, todayKey);
+  const isCadencePaused = Boolean(cadenceSnapshot?.settings?.paused);
 
   let cadenceStatus: ModuleStatusBadge = { label: '2/2 done', urgent: false };
-  if (bottle.daysRemaining <= 0) {
+  if (isCadencePaused) {
+    cadenceStatus = { label: 'Paused', urgent: false };
+  } else if (bottle.daysRemaining <= 0) {
     cadenceStatus = { label: 'Bottle exp.', urgent: true };
   } else if (!amDone) {
     cadenceStatus = { label: `AM ${amTarget}`, urgent: true };

@@ -1,5 +1,5 @@
 import { useId, useState, type FormEvent } from 'react';
-import { AlertTriangle, Edit3, RefreshCw, Settings } from 'lucide-react';
+import { AlertTriangle, Edit3, PauseCircle, RefreshCw, Settings } from 'lucide-react';
 import type { CadenceDose, CadenceSettings } from '../../../shared/schemas/cadence.ts';
 import {
   createDefaultCadenceSettings,
@@ -41,7 +41,8 @@ export type CadenceModalState =
       existingData?: CadenceDose | null | undefined;
     }
   | { type: 'settings' }
-  | { type: 'newBottle' };
+  | { type: 'newBottle' }
+  | { type: 'pause' };
 
 export interface CadenceSettingsForm {
   catName: string;
@@ -52,6 +53,8 @@ export interface CadenceSettingsForm {
   bottleOpenedDate: string;
   bottleShelfLifeDays: number | string;
   administrationNote: string;
+  paused?: boolean | undefined;
+  pauseNote?: string | undefined;
 }
 
 export interface UndoDoseModalProps {
@@ -351,6 +354,82 @@ export function ManualDoseModal({
   );
 }
 
+export interface PauseCadenceModalProps {
+  settings: CadenceSettings;
+  isSaving: boolean;
+  onClose: () => void;
+  onConfirm: (pauseNote: string) => void;
+}
+
+export function PauseCadenceModal({
+  settings,
+  isSaving,
+  onClose,
+  onConfirm
+}: PauseCadenceModalProps) {
+  const noteInputId = useId();
+  const [pauseNote, setPauseNote] = useState(settings.pauseNote || '');
+
+  const handleSubmit = (e: FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    onConfirm(pauseNote.trim());
+  };
+
+  return (
+    <ModalShell
+      isOpen
+      onClose={onClose}
+      title={`Pause ${settings.catName}'s Medication?`}
+      subtitle="Hides daily dose prompts and bottle alerts without deleting dose history"
+      icon={PauseCircle}
+      accent="amber"
+      maxWidthClass="max-w-md"
+      ariaLabel="Pause Medication Tracking"
+      footer={
+        <div className="flex flex-wrap items-center justify-end gap-2">
+          <button
+            type="button"
+            disabled={isSaving}
+            onClick={onClose}
+            className="min-h-[44px] px-4 py-2.5 rounded-xl bg-surface-subtle hover:bg-surface-hover text-text-primary font-semibold text-sm transition active:scale-[0.98] cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
+          >
+            Cancel
+          </button>
+          <button
+            type="submit"
+            form="cadence-pause-form"
+            disabled={isSaving}
+            className="min-h-[44px] px-5 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-slate-950 font-bold text-sm transition active:scale-[0.98] cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
+          >
+            {isSaving ? 'Pausing...' : 'Pause Tracking'}
+          </button>
+        </div>
+      }
+    >
+      <form id="cadence-pause-form" onSubmit={handleSubmit} className="space-y-4">
+        <p className="text-sm text-text-secondary leading-relaxed">
+          Pausing puts {settings.catName}&apos;s <strong className="text-text-primary">{settings.medicationName}</strong> schedule on hold across Cadence, Foyer, and navigation badges until you resume it.
+        </p>
+
+        <div>
+          <label htmlFor={noteInputId} className={LABEL_CLASS}>
+            Reason / Note (Optional)
+          </label>
+          <input
+            id={noteInputId}
+            type="text"
+            value={pauseNote}
+            onChange={(e) => setPauseNote(e.target.value)}
+            placeholder="e.g., Vet advised pause pending checkup"
+            maxLength={200}
+            className={getFieldClass('amber')}
+          />
+        </div>
+      </form>
+    </ModalShell>
+  );
+}
+
 export interface CadenceSettingsModalProps {
   settings: CadenceSettings;
   isSaving: boolean;
@@ -373,8 +452,14 @@ export function CadenceSettingsModal({
   const bottleOpenedDateId = `${idPrefix}-bottleOpenedDate`;
   const bottleShelfLifeDaysId = `${idPrefix}-bottleShelfLifeDays`;
   const administrationNoteId = `${idPrefix}-administrationNote`;
+  const pausedId = `${idPrefix}-paused`;
+  const pauseNoteId = `${idPrefix}-pauseNote`;
 
-  const [form, setForm] = useState<CadenceSettingsForm>(() => ({ ...settings }));
+  const [form, setForm] = useState<CadenceSettingsForm>(() => ({
+    ...settings,
+    paused: Boolean(settings.paused),
+    pauseNote: settings.pauseNote || ''
+  }));
   const [formError, setFormError] = useState<string | null>(null);
 
   const handleSubmit = (e: FormEvent<HTMLFormElement>) => {
@@ -560,6 +645,49 @@ export function CadenceSettingsModal({
             onChange={(e) => setForm((prev) => ({ ...prev, administrationNote: e.target.value }))}
             className={getFieldClass('purple')}
           />
+        </div>
+
+        <div className="rounded-2xl border border-border-subtle bg-surface-subtle p-3.5 space-y-3">
+          <label htmlFor={pausedId} className="flex items-start gap-2.5 cursor-pointer">
+            <input
+              id={pausedId}
+              type="checkbox"
+              checked={Boolean(form.paused)}
+              onChange={(e) =>
+                setForm((prev) => ({
+                  ...prev,
+                  paused: e.target.checked,
+                  pauseNote: e.target.checked ? prev.pauseNote : ''
+                }))
+              }
+              className="mt-0.5 w-4 h-4 rounded accent-amber-500 cursor-pointer"
+            />
+            <div>
+              <div className="text-sm font-bold text-text-primary">
+                Pause medication tracking
+              </div>
+              <div className="text-xs text-text-secondary">
+                Temporarily put daily dose prompts and bottle alerts on hold without losing history.
+              </div>
+            </div>
+          </label>
+
+          {form.paused && (
+            <div>
+              <label htmlFor={pauseNoteId} className={LABEL_CLASS}>
+                Pause Reason / Note (Optional)
+              </label>
+              <input
+                id={pauseNoteId}
+                type="text"
+                value={form.pauseNote || ''}
+                onChange={(e) => setForm((prev) => ({ ...prev, pauseNote: e.target.value }))}
+                placeholder="e.g., Vet advised pause pending checkup"
+                maxLength={200}
+                className={getFieldClass('amber')}
+              />
+            </div>
+          )}
         </div>
       </form>
     </ModalShell>

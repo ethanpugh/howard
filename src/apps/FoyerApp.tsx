@@ -9,6 +9,7 @@ import {
   Flower2,
   Heart,
   Home,
+  PauseCircle,
   PawPrint,
   Phone,
   Pin,
@@ -139,6 +140,9 @@ function FoyerApp({
   const todayCadence: CadenceDayLog | undefined = cadenceSnapshot?.logsByDate?.[todayKey];
   const amDose = todayCadence?.morning;
   const pmDose = todayCadence?.evening;
+  const isCadencePaused = Boolean(cadenceSnapshot?.settings?.paused);
+  const cadencePausedAt = cadenceSnapshot?.settings?.pausedAt || null;
+  const cadencePauseNote = cadenceSnapshot?.settings?.pauseNote || '';
 
   const bottleAlert = useMemo(
     () => computeBottleStatus(cadenceSnapshot?.settings, todayKey),
@@ -289,8 +293,8 @@ function FoyerApp({
         }
       />
 
-      {/* 2. BOTTLE EXPIRY WARNING BANNER (AUTO-SURFACED WHEN <= 14 DAYS) */}
-      {bottleAlert.isAlert && (
+      {/* 2. BOTTLE EXPIRY WARNING BANNER (AUTO-SURFACED WHEN <= 14 DAYS & NOT PAUSED) */}
+      {!isCadencePaused && bottleAlert.isAlert && (
         <AlertBanner
           severity="warn"
           icon={AlertTriangle}
@@ -396,37 +400,84 @@ function FoyerApp({
         accent="purple"
         icon={Cat}
         title={`${catName}'s ${medName}`}
-        badges={<StatusPill accent="purple">{dosageLabel}</StatusPill>}
-        subtitle={
+        badges={
           <>
-            One-tap household dose check-in (logs as{' '}
-            <strong className="text-text-primary">{caregiverLabel}</strong>)
+            <StatusPill accent="purple">{dosageLabel}</StatusPill>
+            {isCadencePaused && (
+              <StatusPill accent="amber">
+                <PauseCircle className="w-3 h-3" />
+                Paused
+              </StatusPill>
+            )}
           </>
+        }
+        subtitle={
+          isCadencePaused ? (
+            <>
+              Medication tracking paused
+              {cadencePausedAt ? ` since ${formatFriendlyDate(cadencePausedAt, todayKey)}` : ''}
+            </>
+          ) : (
+            <>
+              One-tap household dose check-in (logs as{' '}
+              <strong className="text-text-primary">{caregiverLabel}</strong>)
+            </>
+          )
         }
         onOpen={navigateCadence}
         openAriaLabel="Open Full Cadence Tracker & History"
         openTitle="Open Full Cadence Tracker & History"
       >
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-3 sm:gap-4">
-          <QuickDoseCard
-            slot="morning"
-            dose={amDose}
-            targetTime={amTarget}
-            caregiverLabel={caregiverLabel}
-            quickActionPending={quickActionPending}
-            onQuickRecordDose={onQuickRecordDose}
-            onNavigateCadence={navigateCadence}
-          />
-          <QuickDoseCard
-            slot="evening"
-            dose={pmDose}
-            targetTime={pmTarget}
-            caregiverLabel={caregiverLabel}
-            quickActionPending={quickActionPending}
-            onQuickRecordDose={onQuickRecordDose}
-            onNavigateCadence={navigateCadence}
-          />
-        </div>
+        {isCadencePaused ? (
+          <SubSurface className="p-4 border-amber-500/35 bg-amber-500/8 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="flex items-start gap-3 min-w-0">
+              <div className="w-9 h-9 rounded-xl bg-amber-500 text-slate-950 flex items-center justify-center shrink-0">
+                <PauseCircle className="w-4.5 h-4.5" />
+              </div>
+              <div className="min-w-0 space-y-0.5">
+                <div className="text-sm font-extrabold text-text-primary">
+                  {catName}&apos;s {medName} is currently paused
+                </div>
+                <p className="text-xs text-text-secondary leading-relaxed">
+                  {cadencePauseNote
+                    ? `${cadencePauseNote} — `
+                    : ''}
+                  Scheduled doses are on hold. Open Cadence to review history or resume tracking.
+                </p>
+              </div>
+            </div>
+            <Button
+              variant="secondary"
+              accent="amber"
+              size="md"
+              onClick={navigateCadence}
+              className="shrink-0"
+            >
+              Manage in Cadence
+            </Button>
+          </SubSurface>
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3 sm:gap-4">
+            <QuickDoseCard
+              slot="morning"
+              dose={amDose}
+              targetTime={amTarget}
+              caregiverLabel={caregiverLabel}
+              quickActionPending={quickActionPending}
+              onQuickRecordDose={onQuickRecordDose}
+              onNavigateCadence={navigateCadence}
+            />
+            <QuickDoseCard
+              slot="evening"
+              dose={pmDose}
+              targetTime={pmTarget}
+              caregiverLabel={caregiverLabel}
+              quickActionPending={quickActionPending}
+              onQuickRecordDose={onQuickRecordDose}
+              onNavigateCadence={navigateCadence}
+            />
+          </div>
+        )}
       </ModuleEmbedCard>
 
       {/* 3B. LIVE BLOOM FAST-ACTION WIDGET */}

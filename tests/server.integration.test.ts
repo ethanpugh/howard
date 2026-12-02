@@ -1418,3 +1418,61 @@ describe('4. Backup, Deep-Merge Restore, Rollback & VACUUM INTO Snapshots', () =
     assert.equal(mergedContactIds.includes('c-sitter-1'), true);
   });
 });
+
+describe('6. Cadence Pause & Resume Tracking', () => {
+  it('allows partners to pause and resume Cadence tracking while blocking caregiver', async (t) => {
+    const srv = await startTestServer();
+    t.after(() => srv.stop());
+
+    // Partner 1 pauses medication tracking with a note
+    const pauseRes = await requestJson<{ settings: CadenceSnapshot['settings']; updatedAt: string }>(
+      srv.baseUrl,
+      '/api/cadence/settings?profile=partner1',
+      {
+        method: 'PUT',
+        body: {
+          paused: true,
+          pauseNote: 'Vet advised pause pending checkup'
+        }
+      }
+    );
+    assert.equal(pauseRes.status, 200);
+    assert.equal(pauseRes.json.settings.paused, true);
+    assert.match(pauseRes.json.settings.pausedAt || '', /^\d{4}-\d{2}-\d{2}$/);
+    assert.equal(pauseRes.json.settings.pauseNote, 'Vet advised pause pending checkup');
+
+    // State endpoint reflects paused status
+    const stateRes = await requestJson<CadenceSnapshot>(
+      srv.baseUrl,
+      '/api/cadence/state?profile=caregiver'
+    );
+    assert.equal(stateRes.status, 200);
+    assert.equal(stateRes.json.settings.paused, true);
+    assert.equal(stateRes.json.settings.pauseNote, 'Vet advised pause pending checkup');
+
+    // Caregiver cannot pause or resume Cadence settings
+    const caregiverRes = await requestJson<{ error: string }>(
+      srv.baseUrl,
+      '/api/cadence/settings?profile=caregiver',
+      {
+        method: 'PUT',
+        body: { paused: false }
+      }
+    );
+    assert.equal(caregiverRes.status, 403);
+
+    // Partner 2 resumes medication tracking
+    const resumeRes = await requestJson<{ settings: CadenceSnapshot['settings']; updatedAt: string }>(
+      srv.baseUrl,
+      '/api/cadence/settings?profile=partner2',
+      {
+        method: 'PUT',
+        body: { paused: false }
+      }
+    );
+    assert.equal(resumeRes.status, 200);
+    assert.equal(resumeRes.json.settings.paused, false);
+    assert.equal(resumeRes.json.settings.pausedAt, null);
+    assert.equal(resumeRes.json.settings.pauseNote, '');
+  });
+});

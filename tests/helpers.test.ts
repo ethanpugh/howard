@@ -18,6 +18,7 @@ import {
   escapeCSVCell,
   formatTelHref,
   computeBloomSummary,
+  createDefaultCadenceSettings,
   isAlmanacEventVisibleToProfile,
   doesAlmanacEventOccurOnDate,
   getLedgerScheduleInfo,
@@ -26,6 +27,14 @@ import {
   inferProfileIdFromName,
   resolveProfileDisplayName
 } from '../src/utils/householdHelpers.ts';
+import {
+  DEFAULT_FLOODGATE_SETTINGS,
+  DEFAULT_LEDGER_DATA,
+  createDefaultBloomSettings
+} from '../shared/defaults.ts';
+import { DEFAULT_PROFILES } from '../shared/profileUtils.ts';
+import { sanitizeProfilesForClient } from '../server/domains/profileResolve.ts';
+import { computeModuleStatuses } from '../src/utils/moduleStatuses.ts';
 
 describe('Date & Currency Utilities', () => {
   it('formats local date keys and shifts across month/leap boundaries', () => {
@@ -725,5 +734,55 @@ describe('Stable Profile ID Helpers (DB-ARCH-2)', () => {
     assert.equal(resolveProfileDisplayName(renamedProfiles, 'partner2', 'Partner 2'), 'Sam');
     assert.equal(resolveProfileDisplayName(renamedProfiles, null, 'Auntie'), 'Auntie');
     assert.equal(resolveProfileDisplayName([], 'partner1', 'Legacy Name'), 'Legacy Name');
+  });
+});
+
+describe('computeModuleStatuses (Cadence Pause)', () => {
+  it('returns non-urgent Paused badge when Cadence medication tracking is paused', () => {
+    const todayKey = '2026-05-10';
+    const baseSettings = createDefaultCadenceSettings(new Date(2026, 4, 10));
+    const bloomSnapshot = {
+      settings: createDefaultBloomSettings(new Date(2026, 4, 10)),
+      logsByDate: {},
+      molts: [],
+      feeders: [],
+      updatedAt: '2026-05-10T08:00:00.000Z'
+    };
+    const bloomSummary = computeBloomSummary(bloomSnapshot, new Date(2026, 4, 10, 12, 0, 0));
+
+    const publicProfiles = sanitizeProfilesForClient(DEFAULT_PROFILES);
+
+    const statuses = computeModuleStatuses({
+      todayKey,
+      hour: 12,
+      cadenceSnapshot: {
+        settings: {
+          ...baseSettings,
+          paused: true,
+          pausedAt: todayKey,
+          pauseNote: 'Vet advised pause'
+        },
+        logsByDate: {},
+        updatedAt: '2026-05-10T08:00:00.000Z'
+      },
+      bloomSummary,
+      almanacEvents: [],
+      floodgateSnapshot: {
+        settings: DEFAULT_FLOODGATE_SETTINGS,
+        logsByDate: {},
+        updatedAt: '2026-05-10T08:00:00.000Z'
+      },
+      ledgerData: DEFAULT_LEDGER_DATA,
+      quillSnapshot: {
+        notes: [],
+        labels: [],
+        updatedAt: '2026-05-10T08:00:00.000Z'
+      },
+      beaconInfo: null,
+      activeProfile: publicProfiles[0]!,
+      profiles: publicProfiles
+    });
+
+    assert.deepEqual(statuses.cadence, { label: 'Paused', urgent: false });
   });
 });

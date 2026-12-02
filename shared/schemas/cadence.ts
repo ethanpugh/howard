@@ -11,7 +11,10 @@ export const CadenceSettingsSchema = z.object({
   bottleShelfLifeDays: z.number().finite(),
   caregivers: z.array(z.string()),
   caregiverItems: z.array(CaregiverItemSchema).optional(),
-  administrationNote: z.string()
+  administrationNote: z.string(),
+  paused: z.boolean().optional(),
+  pausedAt: DateKeySchema.nullable().optional(),
+  pauseNote: z.string().max(200).optional()
 });
 export type CadenceSettings = z.infer<typeof CadenceSettingsSchema>;
 
@@ -25,7 +28,10 @@ export const CadenceSettingsPatchSchema = z.object({
   bottleShelfLifeDays: z.number().finite().min(7).max(365).optional(),
   caregivers: z.array(z.string()).optional(),
   caregiverItems: z.array(CaregiverItemSchema).optional(),
-  administrationNote: z.string().optional()
+  administrationNote: z.string().optional(),
+  paused: z.boolean().optional(),
+  pausedAt: DateKeySchema.nullable().optional(),
+  pauseNote: z.string().max(200).optional()
 });
 export type CadenceSettingsPatch = z.infer<typeof CadenceSettingsPatchSchema>;
 

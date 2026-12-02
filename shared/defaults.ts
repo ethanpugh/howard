@@ -22,7 +22,10 @@ export function createDefaultCadenceSettings(dateObj: Date = new Date()): Cadenc
       { profileId: 'caregiver', name: 'Caregiver' }
     ],
     administrationNote:
-      'Give directly by mouth or with a small portion of wet food. Wipe syringe tip clean after each use.'
+      'Give directly by mouth or with a small portion of wet food. Wipe syringe tip clean after each use.',
+    paused: false,
+    pausedAt: null,
+    pauseNote: ''
   };
 }
 

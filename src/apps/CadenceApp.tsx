@@ -8,6 +8,8 @@ import {
   History,
   Info,
   Moon,
+  PauseCircle,
+  PlayCircle,
   Plus,
   RefreshCw,
   Settings,
@@ -54,6 +56,7 @@ import {
   CadenceSettingsModal,
   ManualDoseModal,
   NewBottleConfirmModal,
+  PauseCadenceModal,
   UndoDoseModal,
   type CadenceModalState,
   type CadenceSettingsForm,
@@ -178,6 +181,7 @@ function CadenceApp({
   const todayLog: CadenceDayLog = logsByDate[todayKey] || {};
   const morningDose = todayLog.morning || null;
   const eveningDose = todayLog.evening || null;
+  const isPaused = Boolean(settings.paused);
 
   const lastDoseInfo = useMemo(() => {
     const candidates: Array<CadenceDose & { slotLabel: string; dateKey: string }> = [];
@@ -214,10 +218,21 @@ function CadenceApp({
   const adherenceStats = useMemo(() => {
     let completed = 0;
     let totalExpected = 0;
+    const pausedAtKey = isPaused ? settings.pausedAt || todayKey : null;
 
     weekNav.selectedWeekDays.forEach((dKey) => {
       const record: CadenceDayLog = logsByDate[dKey] || {};
-      if (dKey === todayKey) {
+      const dayIsPaused = Boolean(pausedAtKey && dKey >= pausedAtKey);
+      if (dayIsPaused) {
+        if (record.morning?.given) {
+          totalExpected += 1;
+          completed += 1;
+        }
+        if (record.evening?.given) {
+          totalExpected += 1;
+          completed += 1;
+        }
+      } else if (dKey === todayKey) {
         const amExpected = isPastAmTarget || record.morning?.given;
         const pmExpected = isPastPmTarget || record.evening?.given;
         if (amExpected) totalExpected += 1;
@@ -233,7 +248,15 @@ function CadenceApp({
 
     const pct = totalExpected > 0 ? Math.round((completed / totalExpected) * 100) : 100;
     return { completed, totalExpected, pct };
-  }, [weekNav.selectedWeekDays, logsByDate, todayKey, isPastAmTarget, isPastPmTarget]);
+  }, [
+    weekNav.selectedWeekDays,
+    logsByDate,
+    todayKey,
+    isPastAmTarget,
+    isPastPmTarget,
+    isPaused,
+    settings.pausedAt
+  ]);
 
   const applyOptimisticSlot = useCallback(
     (
@@ -519,113 +542,142 @@ function CadenceApp({
     ]
   );
 
-  const handleSaveSettings = useCallback(
-    (form: CadenceSettingsForm) => {
+  const applySettingsUpdate = useCallback(
+    (
+      nextPartial: Partial<CadenceSettings>,
+      successToast: string,
+      errorFallback: string,
+      mutationPrefix = 'settings'
+    ) => {
       if (!canConfigure) return undefined;
       return runLocked(async () => {
-        const defaults = createDefaultCadenceSettings();
-        const rawShelf = form.bottleShelfLifeDays;
-        const shelfLifeDays =
-          rawShelf === '' || rawShelf === null || rawShelf === undefined
-            ? 180
-            : Math.round(clampFiniteNumber(rawShelf, 7, 365, 180));
-        const normalizedAm = normalizeValidTimeHHMM(form.morningTargetTime) || '08:00';
-        const normalizedPm = normalizeValidTimeHHMM(form.eveningTargetTime) || '20:00';
         const capturedSnapshot = cadenceSnapshot;
-        const mutationId = `settings-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
-
-        const editablePayload = {
-          catName: (form.catName || '').trim() || defaults.catName,
-          medicationName: (form.medicationName || '').trim() || defaults.medicationName,
-          dosageLabel: (form.dosageLabel || '').trim() || defaults.dosageLabel,
-          morningTargetTime: normalizedAm,
-          eveningTargetTime: normalizedPm,
-          bottleOpenedDate: form.bottleOpenedDate || settings.bottleOpenedDate || todayKey,
-          bottleShelfLifeDays: shelfLifeDays,
-          administrationNote: (form.administrationNote || '').trim()
-        };
-
+        const mutationId = `${mutationPrefix}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
         setOptimisticSettingsPatch({
           baseSnapshot: capturedSnapshot,
           mutationId,
-          settings: editablePayload
+          settings: nextPartial
         });
         setActiveModal(null);
 
         try {
-          await saveSettingsToApi(editablePayload, capturedSnapshot, mutationId);
-          showToast?.(`Saved ${editablePayload.catName}'s Cadence settings`);
+          await saveSettingsToApi(nextPartial, capturedSnapshot, mutationId);
+          showToast?.(successToast);
         } catch (err) {
-          console.error('Error saving settings:', err);
+          console.error('Error updating Cadence settings:', err);
           setOptimisticSettingsPatch((prev) =>
             prev && prev.baseSnapshot === capturedSnapshot && prev.mutationId === mutationId
               ? null
               : prev
           );
           if (onGlobalSync) void onGlobalSync({ force: true });
-          setSyncError(
-            err instanceof Error && err.message
-              ? err.message
-              : 'Failed to update settings — reverted.'
-          );
+          setSyncError(err instanceof Error && err.message ? err.message : errorFallback);
         }
       });
     },
+    [canConfigure, runLocked, cadenceSnapshot, saveSettingsToApi, showToast, onGlobalSync]
+  );
+
+  const handleSaveSettings = useCallback(
+    (form: CadenceSettingsForm) => {
+      const defaults = createDefaultCadenceSettings();
+      const rawShelf = form.bottleShelfLifeDays;
+      const shelfLifeDays =
+        rawShelf === '' || rawShelf === null || rawShelf === undefined
+          ? 180
+          : Math.round(clampFiniteNumber(rawShelf, 7, 365, 180));
+      const normalizedAm = normalizeValidTimeHHMM(form.morningTargetTime) || '08:00';
+      const normalizedPm = normalizeValidTimeHHMM(form.eveningTargetTime) || '20:00';
+      const nextPaused = Boolean(form.paused);
+
+      const editablePayload: Partial<CadenceSettings> = {
+        catName: (form.catName || '').trim() || defaults.catName,
+        medicationName: (form.medicationName || '').trim() || defaults.medicationName,
+        dosageLabel: (form.dosageLabel || '').trim() || defaults.dosageLabel,
+        morningTargetTime: normalizedAm,
+        eveningTargetTime: normalizedPm,
+        bottleOpenedDate: form.bottleOpenedDate || settings.bottleOpenedDate || todayKey,
+        bottleShelfLifeDays: shelfLifeDays,
+        administrationNote: (form.administrationNote || '').trim(),
+        paused: nextPaused,
+        pausedAt: nextPaused ? (settings.paused && settings.pausedAt ? settings.pausedAt : todayKey) : null,
+        pauseNote: nextPaused ? (form.pauseNote || '').trim().slice(0, 200) : ''
+      };
+
+      return applySettingsUpdate(
+        editablePayload,
+        `Saved ${editablePayload.catName}'s Cadence settings`,
+        'Failed to update settings — reverted.'
+      );
+    },
     [
-      canConfigure,
-      runLocked,
       settings.bottleOpenedDate,
+      settings.paused,
+      settings.pausedAt,
       todayKey,
-      cadenceSnapshot,
-      saveSettingsToApi,
-      showToast,
-      onGlobalSync
+      applySettingsUpdate
     ]
   );
 
   const handleOpenNewBottleToday = useCallback(() => {
-    if (!canConfigure) return undefined;
-    return runLocked(async () => {
-      const liveTodayKey = getLocalDateKey(new Date());
-      const capturedSnapshot = cadenceSnapshot;
-      const mutationId = `bottle-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
-      const updated: CadenceSettings = { ...settings, bottleOpenedDate: liveTodayKey };
-      setOptimisticSettingsPatch({
-        baseSnapshot: capturedSnapshot,
-        mutationId,
-        settings: updated
-      });
-      setActiveModal(null);
+    const liveTodayKey = getLocalDateKey(new Date());
+    return applySettingsUpdate(
+      { ...settings, bottleOpenedDate: liveTodayKey },
+      `Reset ${settings.catName}'s bottle opened date to Today`,
+      'Failed to update bottle opened date — reverted.',
+      'bottle'
+    );
+  }, [settings, applySettingsUpdate]);
 
-      try {
-        await saveSettingsToApi(updated, capturedSnapshot, mutationId);
-        showToast?.(`Reset ${settings.catName}'s bottle opened date to Today`);
-      } catch (err) {
-        console.error('Error resetting bottle date:', err);
-        setOptimisticSettingsPatch((prev) =>
-          prev && prev.baseSnapshot === capturedSnapshot && prev.mutationId === mutationId
-            ? null
-            : prev
-        );
-        if (onGlobalSync) void onGlobalSync({ force: true });
-        setSyncError(
-          err instanceof Error && err.message
-            ? err.message
-            : 'Failed to update bottle opened date — reverted.'
-        );
-      }
-    });
-  }, [
-    canConfigure,
-    runLocked,
-    settings,
-    cadenceSnapshot,
-    saveSettingsToApi,
-    showToast,
-    onGlobalSync
-  ]);
+  const handlePauseTracking = useCallback(
+    (pauseNote: string) => {
+      const liveTodayKey = getLocalDateKey(new Date());
+      return applySettingsUpdate(
+        {
+          paused: true,
+          pausedAt: liveTodayKey,
+          pauseNote: pauseNote.trim().slice(0, 200)
+        },
+        `Paused ${settings.catName}'s medication tracking`,
+        'Failed to pause medication tracking — reverted.',
+        'pause'
+      );
+    },
+    [settings.catName, applySettingsUpdate]
+  );
+
+  const handleResumeTracking = useCallback(() => {
+    return applySettingsUpdate(
+      {
+        paused: false,
+        pausedAt: null,
+        pauseNote: ''
+      },
+      `Resumed ${settings.catName}'s medication tracking`,
+      'Failed to resume medication tracking — reverted.',
+      'resume'
+    );
+  }, [settings.catName, applySettingsUpdate]);
 
   const statusBanner = useMemo(() => {
+    if (isPaused) {
+      const pausedSinceText = settings.pausedAt
+        ? `Paused since ${formatFriendlyDate(settings.pausedAt, todayKey)}`
+        : 'Tracking is currently paused';
+      const detailText = settings.pauseNote
+        ? `${pausedSinceText} • ${settings.pauseNote}`
+        : `${pausedSinceText}. Daily dose prompts and bottle alerts are on hold.`;
+      return {
+        theme: 'bg-amber-500/12 border-amber-500/35 text-amber-950 dark:text-amber-100',
+        badgeTheme: 'bg-amber-500 text-slate-950',
+        iconWrapTheme: 'bg-amber-500 text-slate-950',
+        icon: <PauseCircle className="w-5 h-5 shrink-0" />,
+        title: `${settings.catName}'s ${settings.medicationName} Is Paused`,
+        subtitle: detailText,
+        warningText: 'MEDICATION PAUSED'
+      };
+    }
+
     const bothDone = morningDose?.given && eveningDose?.given;
     const onlyMorningDone = morningDose?.given && !eveningDose?.given;
     const onlyEveningDone = !morningDose?.given && eveningDose?.given;
@@ -681,7 +733,7 @@ function CadenceApp({
       subtitle: `Target: AM ${settings.morningTargetTime} & PM ${settings.eveningTargetTime} • ${settings.dosageLabel}`,
       warningText: 'AWAITING MORNING DOSE'
     };
-  }, [morningDose, eveningDose, settings, isEveningWindow]);
+  }, [isPaused, morningDose, eveningDose, settings, isEveningWindow, todayKey]);
 
   const openManualModalFor = useCallback(
     (dateKey: string, slot: CadenceSlot, existingData?: CadenceDose | null) =>
@@ -714,26 +766,63 @@ function CadenceApp({
           </>
         }
         badges={
-          <StatusPill accent="purple">
-            <Droplets className="w-3 h-3" />
-            {settings.dosageLabel}
-          </StatusPill>
+          <div className="flex flex-wrap items-center gap-1.5">
+            <StatusPill accent="purple">
+              <Droplets className="w-3 h-3" />
+              {settings.dosageLabel}
+            </StatusPill>
+            {isPaused && (
+              <StatusPill accent="amber">
+                <PauseCircle className="w-3 h-3" />
+                Paused
+              </StatusPill>
+            )}
+          </div>
         }
         subtitle="Twice-daily dose check-in, bottle shelf-life tracker & household adherence history"
         compactActions
         actions={
           canConfigure ? (
-            <Button
-              variant="secondary"
-              accent="purple"
-              size="md"
-              icon={Settings}
-              onClick={() => setActiveModal({ type: 'settings' })}
-              title="Edit Household & Medication Settings"
-              aria-label="Edit Household & Medication Settings"
-            >
-              <span className="hidden sm:inline">Medication Settings</span>
-            </Button>
+            <div className="flex flex-wrap items-center gap-2">
+              {isPaused ? (
+                <Button
+                  variant="tinted"
+                  accent="amber"
+                  size="md"
+                  icon={PlayCircle}
+                  disabled={isSaving}
+                  onClick={() => void handleResumeTracking()}
+                  title="Resume Medication Tracking"
+                  aria-label="Resume Medication Tracking"
+                >
+                  <span>Resume</span>
+                </Button>
+              ) : (
+                <Button
+                  variant="secondary"
+                  accent="amber"
+                  size="md"
+                  icon={PauseCircle}
+                  disabled={isSaving}
+                  onClick={() => setActiveModal({ type: 'pause' })}
+                  title="Pause Medication Tracking"
+                  aria-label="Pause Medication Tracking"
+                >
+                  <span className="hidden sm:inline">Pause</span>
+                </Button>
+              )}
+              <Button
+                variant="secondary"
+                accent="purple"
+                size="md"
+                icon={Settings}
+                onClick={() => setActiveModal({ type: 'settings' })}
+                title="Edit Household & Medication Settings"
+                aria-label="Edit Household & Medication Settings"
+              >
+                <span className="hidden sm:inline">Medication Settings</span>
+              </Button>
+            </div>
           ) : null
         }
         footer={
@@ -796,31 +885,68 @@ function CadenceApp({
         />
       )}
 
-      {/* 2) LARGE TAP-FRIENDLY MORNING & EVENING DOSE CARDS */}
-      <section aria-label="Today's Doses" className="grid grid-cols-1 md:grid-cols-2 gap-4">
-        <DoseCard
-          slot="morning"
-          dose={morningDose}
-          targetTime={settings.morningTargetTime}
-          dosageLabel={settings.dosageLabel}
-          activeCaregiver={activeCaregiver}
-          isSaving={isSaving}
-          onRecordDose={handleRecordDose}
-          onOpenManual={openTodayManual}
-          onOpenUndo={openTodayUndo}
-        />
-        <DoseCard
-          slot="evening"
-          dose={eveningDose}
-          targetTime={settings.eveningTargetTime}
-          dosageLabel={settings.dosageLabel}
-          activeCaregiver={activeCaregiver}
-          isSaving={isSaving}
-          onRecordDose={handleRecordDose}
-          onOpenManual={openTodayManual}
-          onOpenUndo={openTodayUndo}
-        />
-      </section>
+      {/* 2) LARGE TAP-FRIENDLY MORNING & EVENING DOSE CARDS (OR PAUSED NOTICE) */}
+      {isPaused ? (
+        <SectionCard
+          aria-label="Medication Tracking Paused"
+          className="border-amber-500/35 bg-amber-500/8 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
+        >
+          <div className="flex items-start gap-3 min-w-0">
+            <div className="w-10 h-10 rounded-2xl bg-amber-500 text-slate-950 flex items-center justify-center shrink-0">
+              <PauseCircle className="w-5 h-5" />
+            </div>
+            <div className="min-w-0 space-y-1">
+              <h3 className="text-base font-extrabold text-text-primary">
+                Scheduled Doses Are Paused for {settings.catName}
+              </h3>
+              <p className="text-xs sm:text-sm text-text-secondary leading-relaxed">
+                {settings.pauseNote
+                  ? `${settings.pauseNote}. `
+                  : ''}
+                Do not give scheduled doses while paused unless advised. Past dose history remains preserved below.
+              </p>
+            </div>
+          </div>
+          {canConfigure && (
+            <Button
+              variant="primary"
+              accent="amber"
+              size="lg"
+              icon={PlayCircle}
+              disabled={isSaving}
+              onClick={() => void handleResumeTracking()}
+              className="shrink-0"
+            >
+              Resume Tracking
+            </Button>
+          )}
+        </SectionCard>
+      ) : (
+        <section aria-label="Today's Doses" className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <DoseCard
+            slot="morning"
+            dose={morningDose}
+            targetTime={settings.morningTargetTime}
+            dosageLabel={settings.dosageLabel}
+            activeCaregiver={activeCaregiver}
+            isSaving={isSaving}
+            onRecordDose={handleRecordDose}
+            onOpenManual={openTodayManual}
+            onOpenUndo={openTodayUndo}
+          />
+          <DoseCard
+            slot="evening"
+            dose={eveningDose}
+            targetTime={settings.eveningTargetTime}
+            dosageLabel={settings.dosageLabel}
+            activeCaregiver={activeCaregiver}
+            isSaving={isSaving}
+            onRecordDose={handleRecordDose}
+            onOpenManual={openTodayManual}
+            onOpenUndo={openTodayUndo}
+          />
+        </section>
+      )}
 
       {/* 3) MEDICATION BOTTLE OPEN DATE & DOSAGE */}
       <SectionCard aria-label="Bottle Shelf-Life & Dosage Tracker" className="space-y-4">
@@ -1069,6 +1195,15 @@ function CadenceApp({
           isSaving={isSaving}
           onClose={() => setActiveModal(null)}
           onConfirm={handleOpenNewBottleToday}
+        />
+      )}
+
+      {activeModal?.type === 'pause' && canConfigure && (
+        <PauseCadenceModal
+          settings={settings}
+          isSaving={isSaving}
+          onClose={() => setActiveModal(null)}
+          onConfirm={handlePauseTracking}
         />
       )}
     </ModulePage>
